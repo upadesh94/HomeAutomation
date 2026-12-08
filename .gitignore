@@ -1,0 +1,7 @@
+# Android / Gradle build artifacts
+ESP32SmartHome/.gradle/
+ESP32SmartHome/build/
+ESP32SmartHome/app/build/
+ESP32SmartHome/.idea/
+*.iml
+.DS_Store

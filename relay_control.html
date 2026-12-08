@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Smart Controller</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --on: #22c55e;
+      --off: #ef4444;
+      --accent: #3b82f6;
+      --warn: #f59e0b;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px 16px;
+    }
+    .container {
+      width: 100%;
+      max-width: 540px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; text-align: center; }
+    .subtitle { text-align: center; color: var(--muted); font-size: 0.85rem; margin-bottom: 18px; }
+    .ip-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .ip-bar input, .lcd-inputs input {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .ip-bar button {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .status-line {
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 18px;
+      min-height: 1.2em;
+    }
+    .section-title {
+      font-size: 0.9rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 18px 0 10px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+    }
+    .card-title { font-weight: 600; margin-bottom: 4px; }
+    .card-sub { font-size: 0.75rem; color: var(--muted); margin-bottom: 10px; }
+    .sensor-val { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .btn {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      color: #fff;
+      transition: opacity 0.15s;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn-on { background: var(--on); }
+    .btn-off { background: var(--off); }
+    .btn-accent { background: var(--accent); }
+    .btn-warn { background: var(--warn); color: #0f172a; }
+    .row { display: flex; gap: 10px; }
+    .lcd-inputs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ESP32 Smart Controller</h1>
+    <p class="subtitle">WiFi: X100 | Relays, DHT11, 16x2 LCD &amp; Buzzer</p>
+
+    <div class="ip-bar">
+      <input id="ipInput" type="text" placeholder="ESP32 IP (e.g. 10.25.251.117)" />
+      <button onclick="saveIpAndRefresh()">Connect</button>
+    </div>
+    <div id="statusLine" class="status-line">Connecting...</div>
+
+    <!-- DHT11 Sensor -->
+    <div class="section-title">DHT11 Sensor (GPIO 4)</div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">Temperature</div>
+        <div id="tempVal" class="sensor-val">-- °C</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Humidity</div>
+        <div id="humVal" class="sensor-val">-- %</div>
+      </div>
+    </div>
+
+    <!-- 4-Channel Relays -->
+    <div class="section-title">4-Channel Relay</div>
+    <div class="grid" id="relayGrid"></div>
+    <div class="row">
+      <button class="btn btn-on" onclick="setAll('on')">All ON</button>
+      <button class="btn btn-off" onclick="setAll('off')">All OFF</button>
+    </div>
+
+    <!-- Buzzer -->
+    <div class="section-title">Buzzer (GPIO 27)</div>
+    <div class="row">
+      <button id="buzzerBtn" class="btn btn-off" onclick="toggleBuzzer()">Buzzer: OFF</button>
+      <button class="btn btn-warn" onclick="beepBuzzer()">Beep</button>
+    </div>
+
+    <!-- 16x2 LCD -->
+    <div class="section-title">16x2 I2C LCD (SDA 21, SCL 22)</div>
+    <div class="card" style="text-align:left;">
+      <div class="lcd-inputs">
+        <input id="lcdLine1" type="text" maxlength="16" placeholder="Line 1 (max 16 chars)" />
+        <input id="lcdLine2" type="text" maxlength="16" placeholder="Line 2 (max 16 chars)" />
+      </div>
+      <div class="row">
+        <button class="btn btn-accent" onclick="sendLcd()">Send to LCD</button>
+        <button class="btn btn-on" onclick="autoLcd()">Auto (Temp/Relay)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PINS = [32, 33, 25, 26];
+    const ipInput = document.getElementById("ipInput");
+    const statusLine = document.getElementById("statusLine");
+    const relayGrid = document.getElementById("relayGrid");
+    const tempVal = document.getElementById("tempVal");
+    const humVal = document.getElementById("humVal");
+    const buzzerBtn = document.getElementById("buzzerBtn");
+    const lcdLine1Input = document.getElementById("lcdLine1");
+    const lcdLine2Input = document.getElementById("lcdLine2");
+
+    let relayStates = [false, false, false, false];
+    let buzzerState = false;
+    let baseUrl = localStorage.getItem("esp32_ip") || "10.25.251.117";
+    ipInput.value = baseUrl;
+
+    function getBaseUrl() {
+      const val = ipInput.value.trim().replace(/\/+$/, "");
+      if (!val) return "";
+      return val.startsWith("http") ? val : "http://" + val;
+    }
+
+    function saveIpAndRefresh() {
+      baseUrl = ipInput.value.trim();
+      localStorage.setItem("esp32_ip", baseUrl);
+      fetchStatus();
+    }
+
+    function applyData(data) {
+      relayStates = data.relays || [false, false, false, false];
+      buzzerState = !!data.buzzer;
+      tempVal.textContent = data.temp !== null && data.temp !== undefined ? `${data.temp} °C` : "-- °C";
+      humVal.textContent = data.humidity !== null && data.humidity !== undefined ? `${data.humidity} %` : "-- %";
+
+      buzzerBtn.textContent = `Buzzer: ${buzzerState ? "ON" : "OFF"}`;
+      buzzerBtn.className = `btn ${buzzerState ? "btn-on" : "btn-off"}`;
+
+      statusLine.textContent = `Connected to ${data.ip}`;
+      renderRelays();
+    }
+
+    function renderRelays() {
+      relayGrid.innerHTML = "";
+      for (let i = 0; i < 4; i++) {
+        const isOn = relayStates[i];
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="card-title">Relay ${i + 1}</div>
+          <div class="card-sub">GPIO ${PINS[i]}</div>
+          <button class="btn ${isOn ? "btn-on" : "btn-off"}" onclick="toggleRelay(${i + 1})">
+            ${isOn ? "ON" : "OFF"}
+          </button>
+        `;
+        relayGrid.appendChild(card);
+      }
+    }
+
+    async function fetchStatus() {
+      const url = getBaseUrl();
+      if (!url) return;
+      try {
+        const res = await fetch(`${url}/api/status`);
+        const data = await res.json();
+        applyData(data);
+      } catch (err) {
+        statusLine.textContent = "Cannot reach ESP32. Check IP & WiFi (X100).";
+      }
+    }
+
+    async function toggleRelay(ch) {
+      const url = getBaseUrl();
+      if (!url) return;
+      const res = await fetch(`${url}/api/relay?ch=${ch}&state=toggle`);
+      applyData(await res.json());
+    }
+
+    async function setAll(state) {
+      const url = getBaseUrl();
+      if (!url) return;
+      const res = await fetch(`${url}/api/all?state=${state}`);
+      applyData(await res.json());
+    }
+
+    async function toggleBuzzer() {
+      const url = getBaseUrl();
+      if (!url) return;
+      const res = await fetch(`${url}/api/buzzer?state=toggle`);
+      applyData(await res.json());
+    }
+
+    async function beepBuzzer() {
+      const url = getBaseUrl();
+      if (!url) return;
+      const res = await fetch(`${url}/api/buzzer?state=beep`);
+      applyData(await res.json());
+    }
+
+    async function sendLcd() {
+      const url = getBaseUrl();
+      if (!url) return;
+      const l1 = encodeURIComponent(lcdLine1Input.value);
+      const l2 = encodeURIComponent(lcdLine2Input.value);
+      const res = await fetch(`${url}/api/lcd?line1=${l1}&line2=${l2}`);
+      applyData(await res.json());
+    }
+
+    async function autoLcd() {
+      const url = getBaseUrl();
+      if (!url) return;
+      const res = await fetch(`${url}/api/lcd?auto=1`);
+      applyData(await res.json());
+    }
+
+    renderRelays();
+    if (baseUrl) {
+      fetchStatus();
+      setInterval(fetchStatus, 3000);
+    }
+  </script>
+</body>
+</html>
